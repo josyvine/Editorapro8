@@ -110,6 +110,10 @@ fun Step2MediaPromptPane(
     onToggleIncludeTracking: (Boolean) -> Unit = {},
     onGetTrackingExportText: () -> String = { "" },
     onSelectOutputMode: (OutputMode) -> Unit = {},
+    onToggleQrGenerationEnabled: () -> Unit = {},
+    onOpenQrGallery: () -> Unit = {},
+    onOpenQrScanner: () -> Unit = {},
+    onImportQrFromImage: (Uri) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -668,6 +672,11 @@ fun Step2MediaPromptPane(
                 refName = state.refName,
                 hasTrackingData = state.includeTrackingInPrompts && hasAnyTracking,
                 trackingSummaryText = buildTrackingBadgeText(state),
+                isQrGenerationEnabled = state.isQrGenerationEnabled,
+                onToggleQrGenerationEnabled = onToggleQrGenerationEnabled,
+                onOpenQrGallery = onOpenQrGallery,
+                onOpenQrScanner = onOpenQrScanner,
+                onImportQrFromImage = onImportQrFromImage,
                 onBuildPromptPack = onBuildExternalPrompt,
                 onScriptChanged = onExternalScriptChanged,
                 onRunOffline = { onRunExternalScript(state.externalScriptInput) },
