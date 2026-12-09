@@ -13,13 +13,15 @@ import kotlin.math.max
 
 data class ParsedExternalScript(
     val plan: Stage2PlanResult,
-    val code: String
+    val code: String,
+    val instruction: String = ""
 )
 
 /**
  * Generates self-contained app SDK prompt packs for external Google AI Studio Web sessions
  * and parses imported edit scripts cleanly offline (zero API calls).
- * Supports both Video Mode (MP4) and Image Mode (still image in original PNG/JPEG format).
+ * Supports both Video Mode (MP4) and Image Mode (still image in original PNG/JPEG format)
+ * with optional QR user instruction bundle generation for script sharing.
  */
 object ExternalStudioScriptHelper {
 
@@ -39,7 +41,8 @@ object ExternalStudioScriptHelper {
         refTracking: ClipTrackingReport? = null,
         userClipTracking: List<ClipTrackingReport> = emptyList(),
         outputMode: OutputMode = OutputMode.VIDEO,
-        imageFormat: ImageExportFormat = ImageExportFormat.PNG
+        imageFormat: ImageExportFormat = ImageExportFormat.PNG,
+        includeQrInstructions: Boolean = false
     ): String {
         val clipManifest = if (clips.isEmpty()) {
             listOf(
@@ -122,6 +125,44 @@ object ExternalStudioScriptHelper {
             emptyList()
         }
 
+        val qrDirectiveLines = if (includeQrInstructions) {
+            listOf("", GeminiPrompts.QR_INSTRUCTION_PROMPT_DIRECTIVE)
+        } else {
+            emptyList()
+        }
+
+        val outputFormatBlock = if (includeQrInstructions) {
+            listOf(
+                "EXACT OUTPUT FORMAT (DO NOT SKIP MARKERS):",
+                "Output the three sections below so the app can import your script and instructions directly:",
+                "===INSTRUCTION_RESULT===",
+                "// 3-5 line setup guide for User 2 (Step 1 reference guide, Step 2A clips needed, audio track, and 1-sentence effect summary)",
+                "===JSON_RESULT===",
+                "{",
+                "  \"aspectWidth\": number,",
+                "  \"aspectHeight\": number,",
+                "  \"totalDurationSec\": number,",
+                "  \"editPlan\": [ { \"segmentIndex\": number, \"clipIndex\": number, \"inSec\": number, \"outSec\": number, \"role\": \"string\" } ]",
+                "}",
+                "===CODE_RESULT===",
+                "// Pure executable JavaScript defining async function init(clips) and async function renderFrame(ctx, width, height, t, duration, clips)"
+            )
+        } else {
+            listOf(
+                "EXACT OUTPUT FORMAT (DO NOT SKIP MARKERS):",
+                "Output ONLY the two sections below so the app can import your script directly:",
+                "===JSON_RESULT===",
+                "{",
+                "  \"aspectWidth\": number,",
+                "  \"aspectHeight\": number,",
+                "  \"totalDurationSec\": number,",
+                "  \"editPlan\": [ { \"segmentIndex\": number, \"clipIndex\": number, \"inSec\": number, \"outSec\": number, \"role\": \"string\" } ]",
+                "}",
+                "===CODE_RESULT===",
+                "// Pure executable JavaScript defining async function init(clips) and async function renderFrame(ctx, width, height, t, duration, clips)"
+            )
+        }
+
         val roleHeader = if (outputMode == OutputMode.IMAGE) {
             "You are an expert AI Visual Director, WebGL2/OpenGL ES 3.0 Shader Artist & Real-Time Canvas2D Compositor generating a runnable still image edit script for my Android app (EditoraPRO / QuickJS Engine)."
         } else {
@@ -145,7 +186,8 @@ object ExternalStudioScriptHelper {
             "",
             GeminiPrompts.RUNTIME_DOC_STRING,
             "",
-            GeminiPrompts.ENGINE_SELECTION_RULES,
+            GeminiPrompts.ENGINE_SELECTION_RULES
+        ) + qrDirectiveLines + listOf(
             "",
             "CRITICAL ENGINEERING & QUALITY RULES (NOTHING HARDCODED):",
             "1. MATCH FILE ALIGNMENT BY NAME & INDEX: Map `clips[0]`..`clips[N-1]` strictly according to the ALIGNED USER MEDIA ORDER above (beginning -> middle -> end).",
@@ -155,19 +197,8 @@ object ExternalStudioScriptHelper {
             "5. RESOLUTION-INDEPENDENT SCALING & TIMING: Compute every size, coordinate, lineWidth, and font proportionally from `(width, height)`. Parameter `t` is in seconds (`0..duration`); never multiply `t * duration`.${if (outputMode == OutputMode.IMAGE) " In Still Image Mode, set totalDurationSec: 1.0." else ""}",
             "6. APP TECHNICAL VALIDATION COMPLIANCE: The app automatically validates test frames. Your rendered output must contain real visible, non-black, non-uniform content (`nonBlackPct >= 1% && flatPct < 96%`). Always draw background visuals on `ctx` first (unless delivering a transparent PNG cutout)!",
             "7. SELF-CONTAINED SCRIPT: Include any helper functions directly in the script so it runs standalone in QuickJS without external imports.",
-            "",
-            "EXACT OUTPUT FORMAT (DO NOT SKIP MARKERS):",
-            "Output ONLY the two sections below so the app can import your script directly:",
-            "===JSON_RESULT===",
-            "{",
-            "  \"aspectWidth\": number,",
-            "  \"aspectHeight\": number,",
-            "  \"totalDurationSec\": number,",
-            "  \"editPlan\": [ { \"segmentIndex\": number, \"clipIndex\": number, \"inSec\": number, \"outSec\": number, \"role\": \"string\" } ]",
-            "}",
-            "===CODE_RESULT===",
-            "// Pure executable JavaScript defining async function init(clips) and async function renderFrame(ctx, width, height, t, duration, clips)"
-        )).joinToString("\n")
+            ""
+        ) + outputFormatBlock).joinToString("\n")
     }
 
     fun parseExternalScript(rawText: String, geminiClient: GeminiClient): ParsedExternalScript {
@@ -184,7 +215,11 @@ object ExternalStudioScriptHelper {
             "No runnable JavaScript found. Make sure your script includes async function renderFrame(ctx, width, height, t, duration, clips)."
         }
 
-        return ParsedExternalScript(plan = plan, code = extractedCode)
+        return ParsedExternalScript(
+            plan = plan,
+            code = extractedCode,
+            instruction = parsed.instruction
+        )
     }
 
     private fun extractRawJavaScriptFallback(raw: String): String {
