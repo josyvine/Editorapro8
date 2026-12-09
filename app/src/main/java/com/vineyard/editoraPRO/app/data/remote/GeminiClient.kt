@@ -300,13 +300,26 @@ class GeminiClient(
     }
 
     fun parseJsonAndCodeResult(rawText: String, fallbackJsonKey: String? = null): ParsedJsonAndCode {
-        val jsonMarker = "===JSON_RESULT==="
-        val codeMarker = "===CODE_RESULT==="
+        val instrMarker = GeminiPrompts.DELIMITER_INSTRUCTION
+        val jsonMarker = GeminiPrompts.DELIMITER_JSON
+        val codeMarker = GeminiPrompts.DELIMITER_CODE
+
+        val iIdx = rawText.indexOf(instrMarker)
         val jIdx = rawText.indexOf(jsonMarker)
         val cIdx = rawText.indexOf(codeMarker)
 
+        var instructionSegment = ""
         var jsonSegment = ""
         var codeSegment = ""
+
+        if (iIdx != -1) {
+            val nextDelim = when {
+                jIdx != -1 && jIdx > iIdx -> jIdx
+                cIdx != -1 && cIdx > iIdx -> cIdx
+                else -> rawText.length
+            }
+            instructionSegment = rawText.substring(iIdx + instrMarker.length, nextDelim).trim()
+        }
 
         when {
             jIdx != -1 && cIdx != -1 && cIdx > jIdx -> {
@@ -331,7 +344,7 @@ class GeminiClient(
             val fb = (parsedJson[fallbackJsonKey] as? kotlinx.serialization.json.JsonPrimitive)?.content
             if (!fb.isNullOrBlank()) code = stripCodeFences(fb)
         }
-        return ParsedJsonAndCode(rawJson = parsedJson, code = code)
+        return ParsedJsonAndCode(rawJson = parsedJson, code = code, instruction = instructionSegment)
     }
 
     inline fun <reified T> decodeJson(element: JsonElement?, defaultValue: T): T {
