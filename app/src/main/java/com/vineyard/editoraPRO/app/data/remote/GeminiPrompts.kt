@@ -1,10 +1,15 @@
 package com.vineyard.editoraPRO.app.data.remote
 
 /**
- * Exact prompt engineering contracts, RUNTIME_DOC_STRING, and 5-model Engine Selection Rules
- * uniting Instruction Set 1, Instruction Set 3, and the reference web architecture.
+ * Exact prompt engineering contracts, RUNTIME_DOC_STRING, 5-model Engine Selection Rules,
+ * and QR Code User Setup Instruction Contracts uniting Instruction Set 1, Instruction Set 3,
+ * and the reference web architecture.
  */
 object GeminiPrompts {
+
+    const val DELIMITER_INSTRUCTION: String = "===INSTRUCTION_RESULT==="
+    const val DELIMITER_JSON: String = "===JSON_RESULT==="
+    const val DELIMITER_CODE: String = "===CODE_RESULT==="
 
     val RUNTIME_DOC_STRING: String = listOf(
         "EXACT HOST RUNTIME API (passed as 'runtime' — raw primitives & GPU shader execution, ONLY use these exact methods):",
@@ -42,5 +47,24 @@ object GeminiPrompts {
         "   - Fast multi-person crowd tracking or depth-behind-crowds is required without a custom slot model.",
         "3. BACKGROUND REMOVAL CONTRACT: Whenever removing a background, NEVER draw the unmasked original video `frame` onto `ctx` behind the cutout! Draw a clean solid/gradient/stylized backdrop first, then draw the transparent `cutout` canvas directly so original RGB subject details remain intact (not a black silhouette).",
         "4. Log your chosen engine (`maskEngine: edgesam` or `maskEngine: mediapipe`) clearly in `[LOG]` lines and execute the matching primitive on the very first generation pass!"
+    ).joinToString("\n")
+
+    val QR_INSTRUCTION_PROMPT_DIRECTIVE: String = listOf(
+        "QR SHARING USER SETUP INSTRUCTIONS (CRITICAL WHEN QR MODE IS ENABLED):",
+        "When generating for QR sharing, precede your ===JSON_RESULT=== block with an ===INSTRUCTION_RESULT=== block providing a concise, 3-5 line setup guide for User 2:",
+        "- Line 1: Step 1 Reference requirement (e.g. 'Reference Video: Skip Step 1 (or upload reference if matching timing)').",
+        "- Line 2: Step 2A Media count & types (e.g. 'Media Clips: Upload 4 to 6 portrait photos' or 'Upload 1 main video clip').",
+        "- Line 3: Audio requirements (e.g. 'Audio Track: Optional custom music or beat-synced track').",
+        "- Line 4: Result summary (1 short sentence describing the visual presentation/animation).",
+        "Format:",
+        "===INSTRUCTION_RESULT===",
+        "• Reference: Skip Step 1 (not needed)",
+        "• Media: Upload 6 portrait photos",
+        "• Audio: Optional upbeat background music",
+        "• Effect: 3D parallax tile grid with smooth camera panning",
+        "===JSON_RESULT===",
+        "{\"aspectWidth\": 9, \"aspectHeight\": 16, ...}",
+        "===CODE_RESULT===",
+        "async function init(clips) { ... }"
     ).joinToString("\n")
 }
