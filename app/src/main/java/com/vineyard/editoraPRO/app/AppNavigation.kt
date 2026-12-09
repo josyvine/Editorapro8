@@ -55,7 +55,15 @@ fun AppNavigation(
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val isBackInterceptorEnabled = state.activeTab != MainTab.STUDIO || state.wizardStep > 1 || state.isMaskEditActive
+    val isBackInterceptorEnabled = state.activeTab != MainTab.STUDIO ||
+        state.wizardStep > 1 ||
+        state.isMaskEditActive ||
+        state.isHelpGuideOpen ||
+        state.isDownloadModelsOpen ||
+        state.isQrGalleryOpen ||
+        state.selectedQrEntry != null ||
+        state.isQrScannerOpen ||
+        state.pendingQrInstruction != null
 
     BackHandler(enabled = isBackInterceptorEnabled) {
         viewModel.handleBackPress()
@@ -120,7 +128,8 @@ fun AppNavigation(
                         state.settingsSubPage,
                         state.settingsModelsSubPage,
                         state.settingsPricingSubPage,
-                        state.isHelpGuideOpen
+                        state.isHelpGuideOpen,
+                        state.isDownloadModelsOpen
                     ) {
                         scrollState.scrollTo(0)
                     }
@@ -188,7 +197,19 @@ fun AppNavigation(
                                 },
                                 onSelectOutputMode = viewModel::setOutputMode,
                                 onExportImage = viewModel::exportImage,
-                                onSaveImageToGallery = viewModel::saveExportedImageToGallery
+                                onSaveImageToGallery = viewModel::saveExportedImageToGallery,
+                                onToggleQrGenerationEnabled = viewModel::toggleQrGenerationEnabled,
+                                onOpenQrGallery = { viewModel.setQrGalleryOpen(true) },
+                                onCloseQrGallery = { viewModel.setQrGalleryOpen(false) },
+                                onSelectQrEntry = viewModel::selectQrEntry,
+                                onDeleteQrEntry = viewModel::deleteQrEntry,
+                                onDownloadQrToGallery = viewModel::downloadQrEntryToGallery,
+                                onGetQrShareUri = viewModel::writeQrShareFileAndGetUri,
+                                onOpenQrScanner = { viewModel.setQrScannerOpen(true) },
+                                onCloseQrScanner = { viewModel.setQrScannerOpen(false) },
+                                onQrScanned = viewModel::onQrRawPayloadScanned,
+                                onImportQrFromImage = viewModel::importQrCodeFromImage,
+                                onDismissQrInstruction = viewModel::dismissQrInstructionPopup
                             )
                             MainTab.AI_LOGIC -> AiLogicScreen(
                                 state = state,
@@ -235,7 +256,9 @@ fun AppNavigation(
                                 onResetContactState = viewModel::resetContactState,
                                 onSendContactMessage = viewModel::sendContactMessage,
                                 isHelpGuideOpen = state.isHelpGuideOpen,
-                                onSetHelpGuideOpen = viewModel::setHelpGuideOpen
+                                onSetHelpGuideOpen = viewModel::setHelpGuideOpen,
+                                isDownloadModelsOpen = state.isDownloadModelsOpen,
+                                onSetDownloadModelsOpen = viewModel::setDownloadModelsOpen
                             )
                         }
                     }
