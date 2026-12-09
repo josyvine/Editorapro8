@@ -110,5 +110,6 @@ data class UploadedFileRecord(
 
 data class ParsedJsonAndCode(
     val rawJson: JsonElement?,
-    val code: String
+    val code: String,
+    val instruction: String = ""
 )
