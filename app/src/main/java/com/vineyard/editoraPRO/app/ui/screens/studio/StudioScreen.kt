@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import com.vineyard.editoraPRO.app.data.model.AppState
 import com.vineyard.editoraPRO.app.data.model.MaskPinMode
 import com.vineyard.editoraPRO.app.data.model.OutputMode
+import com.vineyard.editoraPRO.app.data.model.SavedQrScriptEntry
 import com.vineyard.editoraPRO.app.ui.theme.EditoraAccent
 import com.vineyard.editoraPRO.app.ui.theme.EditoraAccentCyan
 import com.vineyard.editoraPRO.app.ui.theme.EditoraBorder
@@ -97,6 +98,18 @@ fun StudioScreen(
     onSelectOutputMode: (OutputMode) -> Unit = {},
     onExportImage: () -> Unit = {},
     onSaveImageToGallery: () -> Unit = {},
+    onToggleQrGenerationEnabled: () -> Unit = {},
+    onOpenQrGallery: () -> Unit = {},
+    onCloseQrGallery: () -> Unit = {},
+    onSelectQrEntry: (SavedQrScriptEntry?) -> Unit = {},
+    onDeleteQrEntry: (String) -> Unit = {},
+    onDownloadQrToGallery: (SavedQrScriptEntry) -> Unit = {},
+    onGetQrShareUri: (SavedQrScriptEntry) -> Uri? = { null },
+    onOpenQrScanner: () -> Unit = {},
+    onCloseQrScanner: () -> Unit = {},
+    onQrScanned: (String) -> Unit = {},
+    onImportQrFromImage: (Uri) -> Unit = {},
+    onDismissQrInstruction: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -151,7 +164,11 @@ fun StudioScreen(
                 onCancelTracking = onCancelTracking,
                 onToggleIncludeTracking = onToggleIncludeTracking,
                 onGetTrackingExportText = onGetTrackingExportText,
-                onSelectOutputMode = onSelectOutputMode
+                onSelectOutputMode = onSelectOutputMode,
+                onToggleQrGenerationEnabled = onToggleQrGenerationEnabled,
+                onOpenQrGallery = onOpenQrGallery,
+                onOpenQrScanner = onOpenQrScanner,
+                onImportQrFromImage = onImportQrFromImage
             )
             else -> Step3ExportPane(
                 state = state,
@@ -179,6 +196,34 @@ fun StudioScreen(
                 onSaveImageToGallery = onSaveImageToGallery
             )
         }
+    }
+
+    // ---- Dialog Overlays: QR Gallery, Live QR Scanner, and QR Instruction Popup ----
+
+    if (state.isQrGalleryOpen) {
+        QrGalleryDialog(
+            entries = state.savedQrEntries,
+            selectedEntry = state.selectedQrEntry,
+            onSelectEntry = onSelectQrEntry,
+            onDismiss = onCloseQrGallery,
+            onDelete = onDeleteQrEntry,
+            onDownloadToGallery = onDownloadQrToGallery,
+            onGetShareUri = onGetQrShareUri
+        )
+    }
+
+    if (state.isQrScannerOpen) {
+        QrScannerDialog(
+            onQrScanned = onQrScanned,
+            onDismiss = onCloseQrScanner
+        )
+    }
+
+    state.pendingQrInstruction?.let { instruction ->
+        QrInstructionDialog(
+            info = instruction,
+            onDismiss = onDismissQrInstruction
+        )
     }
 }
 
