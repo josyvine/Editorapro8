@@ -41,6 +41,32 @@
 -dontwarn com.dokar.quickjs.**
 
 # ==========================================
+# ML Kit Barcode Scanning, CameraX & ZXing (AGP 9.x R8 Full-Mode Safe)
+# ==========================================
+
+-keep interface com.google.firebase.components.ComponentRegistrar { *; }
+-keep class * implements com.google.firebase.components.ComponentRegistrar {
+    <init>();
+}
+-keep class com.google.mlkit.common.internal.CommonComponentRegistrar { *; }
+-keep class com.google.mlkit.vision.common.internal.VisionCommonRegistrar { *; }
+-keep class com.google.mlkit.vision.barcode.internal.BarcodeRegistrar { *; }
+-keep class com.google.mlkit.common.** { *; }
+-keep class com.google.mlkit.vision.common.** { *; }
+-keep class com.google.mlkit.vision.barcode.** { *; }
+-keep class com.google.android.gms.internal.mlkit_vision_barcode_bundled.** { *; }
+-keep class com.google.android.libraries.barhopper.** { *; }
+-keep class com.google.android.gms.common.** { *; }
+-dontwarn com.google.mlkit.**
+-dontwarn com.google.android.gms.**
+-dontwarn com.google.android.libraries.barhopper.**
+
+-keep class androidx.camera.** { *; }
+-keep class com.google.zxing.** { *; }
+-dontwarn androidx.camera.**
+-dontwarn com.google.zxing.**
+
+# ==========================================
 # Media3 Transformer / ExoPlayer Keep Rules
 # ==========================================
 
@@ -62,6 +88,10 @@
 }
 -keep,includedescriptorclasses class com.vineyard.editoraPRO.app.data.model.**$$serializer { *; }
 -keepclassmembers class com.vineyard.editoraPRO.app.data.model.** {
+    *** Companion;
+}
+-keep,includedescriptorclasses class com.vineyard.editoraPRO.app.domain.share.**$$serializer { *; }
+-keepclassmembers class com.vineyard.editoraPRO.app.domain.share.** {
     *** Companion;
 }
 
