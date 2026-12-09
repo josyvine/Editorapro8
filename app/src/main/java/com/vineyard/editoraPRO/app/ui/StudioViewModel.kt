@@ -22,22 +22,22 @@ import com.vineyard.editoraPRO.app.StudioServiceContainer
 import com.vineyard.editoraPRO.app.data.model.ApiKeyEntry
 import com.vineyard.editoraPRO.app.data.model.AppState
 import com.vineyard.editoraPRO.app.data.model.ClipAsset
-import com.vineyard.editoraPRO.app.data.model.ClipTrackingReport
 import com.vineyard.editoraPRO.app.data.model.CustomVisionModelInfo
 import com.vineyard.editoraPRO.app.data.model.CustomVisionModelType
 import com.vineyard.editoraPRO.app.data.model.CustomVisionSlotProfile
 import com.vineyard.editoraPRO.app.data.model.GeminiPart
 import com.vineyard.editoraPRO.app.data.model.ImageExportFormat
 import com.vineyard.editoraPRO.app.data.model.MainTab
-import com.vineyard.editoraPRO.app.data.model.MaskCorrectionPin
 import com.vineyard.editoraPRO.app.data.model.MaskPinMode
 import com.vineyard.editoraPRO.app.data.model.ModelPricingRule
 import com.vineyard.editoraPRO.app.data.model.OutputMode
 import com.vineyard.editoraPRO.app.data.model.PcmAudioBuffer
 import com.vineyard.editoraPRO.app.data.model.ProcessMonitorState
 import com.vineyard.editoraPRO.app.data.model.ProviderMode
+import com.vineyard.editoraPRO.app.data.model.QrInstructionInfo
 import com.vineyard.editoraPRO.app.data.model.ReferenceBlueprint
 import com.vineyard.editoraPRO.app.data.model.ReferenceSourceType
+import com.vineyard.editoraPRO.app.data.model.SavedQrScriptEntry
 import com.vineyard.editoraPRO.app.data.model.SectionUsageRecord
 import com.vineyard.editoraPRO.app.data.model.SessionDiagnosticSnapshot
 import com.vineyard.editoraPRO.app.data.model.Stage2PlanResult
@@ -47,11 +47,14 @@ import com.vineyard.editoraPRO.app.data.model.TrackingExportFormatter
 import com.vineyard.editoraPRO.app.data.model.UsageStage
 import com.vineyard.editoraPRO.app.data.remote.ModelPricingCatalog
 import com.vineyard.editoraPRO.app.domain.engine.ExternalStudioScriptHelper
+import com.vineyard.editoraPRO.app.domain.export.BackgroundTaskKind
 import com.vineyard.editoraPRO.app.domain.export.PreviewProxyRenderer
 import com.vineyard.editoraPRO.app.domain.media.BeatDetector
 import com.vineyard.editoraPRO.app.domain.media.FrameExtractor
 import com.vineyard.editoraPRO.app.domain.media.FramePixelStats
 import com.vineyard.editoraPRO.app.domain.media.InspectionSheetBuilder
+import com.vineyard.editoraPRO.app.domain.share.QrBitmapCodec
+import com.vineyard.editoraPRO.app.domain.share.QrScriptCodec
 import com.vineyard.editoraPRO.app.domain.vision.MaskPatchTracker
 import com.vineyard.editoraPRO.app.security.NativeBridge
 import kotlinx.coroutines.CancellationException
@@ -95,6 +98,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     private val prefs = app.preferencesManager
     private val crashManager = app.crashReportManager
     private val geminiClient = app.geminiClient
+    private val exportCoordinator = app.exportCoordinator
+    private val qrRepo = app.qrScriptRepository
     private val prettyJson = Json { prettyPrint = true; encodeDefaults = true; ignoreUnknownKeys = true }
 
     private val services = StudioServiceContainer(app) { msg -> appendLog(msg) }
@@ -133,6 +138,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val lastSnapshot = crashManager.getLatestSnapshot()
         val customPhotoInfo = resolveSavedCustomModelInfo(CustomVisionModelType.PHOTO_DETAIL)
         val customVideoInfo = resolveSavedCustomModelInfo(CustomVisionModelType.VIDEO_TRACKING)
+        val qrEnabled = prefs.isQrGenerationEnabled()
+        val savedQrs = qrRepo.loadAll()
         val base = AppState(
             apiProvider = provider,
             thinkingLevel = prefs.getThinkingLevel(),
@@ -151,7 +158,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             lifetimeTotalCostUsd = prefs.getLifetimeTotalCostUsd(),
             persistedCrashReport = recoveredCrash,
             customPhotoModelInfo = customPhotoInfo,
-            customVideoModelInfo = customVideoInfo
+            customVideoModelInfo = customVideoInfo,
+            isQrGenerationEnabled = qrEnabled,
+            savedQrEntries = savedQrs
         )
         return if (recoveredCrash != null) {
             base.copy(
@@ -270,13 +279,47 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun setHelpGuideOpen(open: Boolean) {
-        _uiState.update { it.copy(isHelpGuideOpen = open) }
+        _uiState.update {
+            it.copy(
+                isHelpGuideOpen = open,
+                isDownloadModelsOpen = if (open) false else it.isDownloadModelsOpen
+            )
+        }
+    }
+
+    fun setDownloadModelsOpen(open: Boolean) {
+        _uiState.update {
+            it.copy(
+                isDownloadModelsOpen = open,
+                isHelpGuideOpen = if (open) false else it.isHelpGuideOpen
+            )
+        }
     }
 
     fun handleBackPress(): Boolean {
         val st = _uiState.value
+        if (st.pendingQrInstruction != null) {
+            dismissQrInstructionPopup()
+            return true
+        }
+        if (st.isQrScannerOpen) {
+            setQrScannerOpen(false)
+            return true
+        }
+        if (st.selectedQrEntry != null) {
+            selectQrEntry(null)
+            return true
+        }
+        if (st.isQrGalleryOpen) {
+            setQrGalleryOpen(false)
+            return true
+        }
         if (st.isMaskEditActive) {
             toggleMaskEditMode()
+            return true
+        }
+        if (st.activeTab == MainTab.HELP && st.isDownloadModelsOpen) {
+            setDownloadModelsOpen(false)
             return true
         }
         if (st.activeTab == MainTab.HELP && st.isHelpGuideOpen) {
@@ -1829,6 +1872,204 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(externalScriptInput = script) }
     }
 
+    // ---- QR Script + Instruction Sharing Actions ----
+
+    fun toggleQrGenerationEnabled() {
+        val next = !_uiState.value.isQrGenerationEnabled
+        prefs.setQrGenerationEnabled(next)
+        _uiState.update { it.copy(isQrGenerationEnabled = next) }
+        appendLog("QR code auto-generation ${if (next) "enabled" else "disabled"}.")
+        showToast(if (next) "QR generation enabled" else "QR generation disabled")
+    }
+
+    fun setQrGalleryOpen(open: Boolean) {
+        _uiState.update {
+            it.copy(
+                isQrGalleryOpen = open,
+                selectedQrEntry = if (!open) null else it.selectedQrEntry
+            )
+        }
+    }
+
+    fun selectQrEntry(entry: SavedQrScriptEntry?) {
+        _uiState.update { it.copy(selectedQrEntry = entry) }
+    }
+
+    fun deleteQrEntry(id: String) {
+        viewModelScope.launch {
+            val updated = withContext(Dispatchers.IO) { qrRepo.deleteById(id) }
+            _uiState.update { st ->
+                st.copy(
+                    savedQrEntries = updated,
+                    selectedQrEntry = if (st.selectedQrEntry?.id == id) null else st.selectedQrEntry
+                )
+            }
+            showToast("QR script deleted")
+        }
+    }
+
+    fun downloadQrEntryToGallery(entry: SavedQrScriptEntry) {
+        viewModelScope.launch {
+            var bmp: Bitmap? = null
+            try {
+                bmp = withContext(Dispatchers.Default) {
+                    QrBitmapCodec.generateQrCardBitmap(
+                        payload = entry.qrPayload,
+                        title = entry.title,
+                        subtitle = entry.sourceLabel
+                    )
+                }
+                val fileName = "editoraPRO_QR_${System.currentTimeMillis()}.png"
+                val uri = services.imageExporter.saveBitmapToPicturesGallery(
+                    bitmap = bmp,
+                    format = ImageExportFormat.PNG,
+                    displayName = fileName
+                )
+                if (uri != null) {
+                    showToast("QR saved to Pictures/editoraPRO!")
+                    appendLog("QR image saved to gallery: $uri")
+                } else {
+                    showToast("Failed to save QR image.")
+                }
+            } catch (err: Throwable) {
+                appendLog("QR download error: ${err.message}")
+                showToast("QR download error: ${err.message}")
+            } finally {
+                bmp?.let { if (!it.isRecycled) it.recycle() }
+            }
+        }
+    }
+
+    fun writeQrShareFileAndGetUri(entry: SavedQrScriptEntry): Uri? {
+        var bmp: Bitmap? = null
+        return try {
+            bmp = QrBitmapCodec.generateQrCardBitmap(
+                payload = entry.qrPayload,
+                title = entry.title,
+                subtitle = entry.sourceLabel
+            )
+            val dir = File(app.cacheDir, "images").apply { mkdirs() }
+            val outFile = File(dir, "share_qr_${entry.id.take(8)}.png")
+            outFile.outputStream().use { out ->
+                bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+                out.flush()
+            }
+            FileProvider.getUriForFile(app, "${app.packageName}.fileprovider", outFile)
+        } catch (err: Throwable) {
+            appendLog("QR share prepare error: ${err.message}")
+            null
+        } finally {
+            bmp?.let { if (!it.isRecycled) it.recycle() }
+        }
+    }
+
+    fun setQrScannerOpen(open: Boolean) {
+        _uiState.update { it.copy(isQrScannerOpen = open) }
+    }
+
+    fun dismissQrInstructionPopup() {
+        _uiState.update { it.copy(pendingQrInstruction = null) }
+    }
+
+    fun onQrRawPayloadScanned(rawPayload: String) {
+        val decoded = QrScriptCodec.decodePackage(rawPayload)
+        if (decoded == null) {
+            showToast("Unsupported or unreadable QR code.")
+            return
+        }
+        _uiState.update {
+            it.copy(
+                externalScriptInput = decoded.scriptText,
+                isQrScannerOpen = false,
+                pendingQrInstruction = QrInstructionInfo(
+                    title = decoded.title,
+                    instruction = decoded.instruction,
+                    sourceLabel = decoded.sourceLabel
+                )
+            )
+        }
+        appendLog("Loaded script & instructions from QR (${decoded.title}).")
+        showToast("QR loaded! Read instructions & tap Run.")
+    }
+
+    fun importQrCodeFromImage(uri: Uri) {
+        viewModelScope.launch {
+            try {
+                val rawText = withContext(Dispatchers.IO) {
+                    QrBitmapCodec.decodeQrFromUri(app, uri)
+                }
+                if (rawText.isNullOrBlank()) {
+                    showToast("No readable QR code found in the selected image.")
+                    return@launch
+                }
+                onQrRawPayloadScanned(rawText)
+            } catch (err: Throwable) {
+                appendLog("QR image import error: ${err.message}")
+                showToast("QR image error: ${err.message}")
+            }
+        }
+    }
+
+    private fun saveQrPackageIfEnabled(
+        rawInstruction: String,
+        canonicalJson: String,
+        codeText: String,
+        sourceLabel: String
+    ) {
+        val cur = _uiState.value
+        if (!cur.isQrGenerationEnabled) return
+        viewModelScope.launch {
+            try {
+                val canonicalScript = buildString {
+                    append("===JSON_RESULT===\n")
+                    append(canonicalJson.trim())
+                    append("\n===CODE_RESULT===\n")
+                    append(codeText.trim())
+                }
+                val finalInstruction = rawInstruction.trim().ifBlank {
+                    QrScriptCodec.buildDefaultInstruction(
+                        prompt = cur.extraNotes.trim(),
+                        clips = cur.userClips,
+                        hasRefVideo = cur.refSourceType != ReferenceSourceType.NONE,
+                        hasCustomAudio = cur.customAudioName.isNotBlank(),
+                        outputMode = cur.outputMode
+                    )
+                }
+                val title = cur.extraNotes.trim()
+                    .lineSequence()
+                    .firstOrNull { it.isNotBlank() }
+                    ?.take(42)
+                    ?: "${cur.outputMode.label} Edit (${cur.userClips.size} clip(s))"
+
+                val payload = QrScriptCodec.encodePackage(
+                    title = title,
+                    instruction = finalInstruction,
+                    scriptText = canonicalScript,
+                    sourceLabel = sourceLabel
+                )
+                if (payload == null) {
+                    appendLog("QR warning: script exceeds single QR capacity even after compression.")
+                    return@launch
+                }
+                val entry = SavedQrScriptEntry(
+                    id = UUID.randomUUID().toString(),
+                    title = title,
+                    instruction = finalInstruction,
+                    scriptText = canonicalScript,
+                    qrPayload = payload,
+                    sourceLabel = sourceLabel,
+                    createdAtMs = System.currentTimeMillis(),
+                    payloadHash = QrScriptCodec.sha256Short(canonicalScript)
+                )
+                val updated = withContext(Dispatchers.IO) { qrRepo.saveOrGetExisting(entry) }
+                _uiState.update { it.copy(savedQrEntries = updated) }
+                appendLog("Saved QR script card: \"$title\" (${payload.length} chars compressed).")
+            } catch (err: Throwable) {
+                appendLog("QR packaging skipped: ${err.message}")
+            }
+        }
+    }
+
     fun buildExternalAiStudioPrompt(): String {
         val cur = _uiState.value
         val imgFormat = resolveTargetImageFormat(cur.userClips)
@@ -1856,9 +2097,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             refTracking = refTrack,
             userClipTracking = clipTrackings,
             outputMode = cur.outputMode,
-            imageFormat = imgFormat
+            imageFormat = imgFormat,
+            includeQrInstructions = cur.isQrGenerationEnabled
         )
-        appendLog("Built AI Studio Web Prompt Pack (mode=${cur.outputMode.label}, ${cur.userClips.size} aligned clip(s), refAudio=${cur.refFile != null}, refTracked=${refTrack != null}, clipTracked=${clipTrackings.size}).")
+        appendLog("Built AI Studio Web Prompt Pack (mode=${cur.outputMode.label}, ${cur.userClips.size} aligned clip(s), refAudio=${cur.refFile != null}, refTracked=${refTrack != null}, clipTracked=${clipTrackings.size}, qrInstr=${cur.isQrGenerationEnabled}).")
         return pack
     }
 
@@ -1917,6 +2159,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     )
                 }
 
+                val encodedPlanJson = prettyJson.encodeToString(planJson)
                 _uiState.update {
                     it.copy(
                         canvasWidth = canvasW,
@@ -1924,7 +2167,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                         totalDurationSec = durationSec,
                         targetImageFormat = imgFormat,
                         editPlan = planJson.editPlan,
-                        blueprintJsonText = prettyJson.encodeToString(planJson),
+                        blueprintJsonText = encodedPlanJson,
                         pipelineCodeText = parsed.code,
                         liveStreamText = trimmed
                     )
@@ -1986,6 +2229,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                         hasUnbakedMaskEdits = false
                     )
                 }
+                saveQrPackageIfEnabled(
+                    rawInstruction = parsed.instruction,
+                    canonicalJson = encodedPlanJson,
+                    codeText = parsed.code,
+                    sourceLabel = "Offline Script (No API)"
+                )
                 drawFrameAtTime(previewStart)
                 if (isImageMode) {
                     tracker.finish("Offline image edit ready! Tap Next: Render → to preview & export ${imgFormat.label}.", true)
@@ -2063,7 +2312,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                         refTracking = refTrack,
                         userClipTracking = clipTrackings,
                         outputMode = cur.outputMode,
-                        imageFormat = imgFormat
+                        imageFormat = imgFormat,
+                        includeQrInstructions = cur.isQrGenerationEnabled
                     )
                 } else {
                     StagePromptFactory.buildStage2NoRefPrompt(
@@ -2074,7 +2324,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                         customAudioBeats = cur.customAudioBeats,
                         userClipTracking = clipTrackings,
                         outputMode = cur.outputMode,
-                        imageFormat = imgFormat
+                        imageFormat = imgFormat,
+                        includeQrInstructions = cur.isQrGenerationEnabled
                     )
                 }
 
@@ -2148,6 +2399,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 tracker.setStatus("Compiling & validating ${if (isImageMode) "rendered image" else "rendered frames"}...", 0.78f)
                 var parsedRes = geminiClient.parseJsonAndCodeResult(rawResp, "renderPipelineCode")
                 var planJson = geminiClient.decodeJson(parsedRes.rawJson, Stage2PlanResult())
+                val capturedInstruction = parsedRes.instruction
 
                 if (parsedRes.code.isBlank()) {
                     tracker.resetStreamPhase()
@@ -2219,7 +2471,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     )
                 }
 
-                val blueprintUpdate = if (!hasRef) prettyJson.encodeToString(planJson) else cur.blueprintJsonText
+                val encodedPlanJson = prettyJson.encodeToString(planJson)
+                val blueprintUpdate = if (!hasRef) encodedPlanJson else cur.blueprintJsonText
                 _uiState.update {
                     it.copy(
                         canvasWidth = canvasW,
@@ -2360,6 +2613,20 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                         hasUnbakedMaskEdits = false
                     )
                 }
+                val finalPlanJson = prettyJson.encodeToString(
+                    planJson.copy(
+                        aspectWidth = aw,
+                        aspectHeight = ah,
+                        totalDurationSec = durationSec.toDouble()
+                    )
+                )
+                saveQrPackageIfEnabled(
+                    rawInstruction = capturedInstruction.ifBlank { parsedRes.instruction },
+                    canonicalJson = finalPlanJson,
+                    codeText = activeCode,
+                    sourceLabel = "${cur.apiProvider.shortLabel} Live Edit"
+                )
+
                 syncCrashCheckpoint("Stage 2: Initial Preview Render", inProgress = true, forceFlush = true)
                 drawFrameAtTime(previewStart)
 
@@ -2565,12 +2832,20 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         previewProxyJob?.cancel()
 
         val pinsSnapshot = st.maskCorrectionPins
-        previewProxyJob = viewModelScope.launch {
+        val initialStatus = "Preparing fast playable preview proxy..."
+        previewProxyJob = exportCoordinator.launchTask(
+            kind = BackgroundTaskKind.PREVIEW_PROXY,
+            title = "Building Smooth Preview Proxy",
+            initialStatus = initialStatus,
+            initialProgress = 0.02f,
+            initialFrameText = "",
+            initialEtaText = "Calculating..."
+        ) {
             _uiState.update {
                 it.copy(
                     isBuildingPreviewProxy = true,
                     previewProxyProgress = 0.02f,
-                    previewProxyStatusText = "Preparing fast playable preview proxy...",
+                    previewProxyStatusText = initialStatus,
                     exportFrameText = "",
                     exportEtaText = "Calculating..."
                 )
@@ -2589,14 +2864,22 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     audioBuffer = activeAudio,
                     onProgress = { prog, msg ->
                         _uiState.update { it.copy(previewProxyProgress = prog, previewProxyStatusText = msg) }
+                        exportCoordinator.reportProgress(progress = prog, statusText = msg)
                     },
                     onFrameProgress = { done, total, etaSec ->
+                        val frameTxt = "Proxy Frame $done / $total"
+                        val etaTxt = formatEtaText(etaSec)
                         _uiState.update {
                             it.copy(
-                                exportFrameText = "Proxy Frame $done / $total",
-                                exportEtaText = formatEtaText(etaSec)
+                                exportFrameText = frameTxt,
+                                exportEtaText = etaTxt
                             )
                         }
+                        exportCoordinator.reportProgress(
+                            progress = _uiState.value.previewProxyProgress,
+                            frameText = frameTxt,
+                            etaText = etaTxt
+                        )
                     }
                 )
                 bakedPinIds = pinsSnapshot.map { it.id }
@@ -2613,6 +2896,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                         exportEtaText = ""
                     )
                 }
+                exportCoordinator.completeTask("Smooth preview proxy ready!")
                 appendLog("Smooth preview proxy ready (${"%.2f".format(proxyFile.length() / (1024.0 * 1024.0))} MB).")
                 showToast("Smooth preview ready! Tap Play Preview.")
             } catch (ce: CancellationException) {
@@ -2626,6 +2910,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     )
                 }
                 appendLog("Preview proxy build cancelled by user.")
+                throw ce
             } catch (err: Throwable) {
                 _uiState.update {
                     it.copy(
@@ -2635,6 +2920,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                         exportEtaText = ""
                     )
                 }
+                exportCoordinator.failTask("Preview proxy failed: ${err.message}")
                 appendLog("Preview proxy error: ${err.message}")
                 showToast("Preview cache failed: ${err.message}")
             } finally {
@@ -2645,6 +2931,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun cancelPreviewProxyBuild() {
+        exportCoordinator.cancelKind(BackgroundTaskKind.PREVIEW_PROXY)
         previewProxyJob?.cancel()
         previewProxyJob = null
     }
@@ -2929,12 +3216,20 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
         val pinsSnapshot = st.maskCorrectionPins
         val format = resolveTargetImageFormat(st.userClips)
-        exportJob = viewModelScope.launch {
+        val initialStatus = "Rendering ${format.label} image..."
+        exportJob = exportCoordinator.launchTask(
+            kind = BackgroundTaskKind.IMAGE_EXPORT,
+            title = "Exporting ${format.label} Image",
+            initialStatus = initialStatus,
+            initialProgress = 0.15f,
+            initialFrameText = "",
+            initialEtaText = ""
+        ) {
             _uiState.update {
                 it.copy(
                     isExporting = true,
                     exportProgress = 0.15f,
-                    exportStatusText = "Rendering ${format.label} image...",
+                    exportStatusText = initialStatus,
                     exportFrameText = "",
                     exportEtaText = "",
                     targetImageFormat = format,
@@ -2956,12 +3251,14 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     previewCopy = raw.copy(Bitmap.Config.ARGB_8888, false)
                 }
 
+                val encStatus = "Encoding ${format.label} (${st.canvasWidth}x${st.canvasHeight})..."
                 _uiState.update {
                     it.copy(
                         exportProgress = 0.65f,
-                        exportStatusText = "Encoding ${format.label} (${st.canvasWidth}x${st.canvasHeight})..."
+                        exportStatusText = encStatus
                     )
                 }
+                exportCoordinator.reportProgress(progress = 0.65f, statusText = encStatus)
 
                 val bmpToSave = renderCopy ?: throw IllegalStateException("Rendered image bitmap unavailable.")
                 val res = services.imageExporter.exportImage(
@@ -2984,6 +3281,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                         step3Done = true
                     )
                 }
+                exportCoordinator.completeTask("${format.label} image exported!")
                 appendLog("Image export finished (${format.label}): ${res.width}x${res.height}, ${"%.1f".format(res.sizeBytes / 1024.0)} KB")
                 showToast("${format.label} image exported! Ready to download or share.")
             } catch (ce: CancellationException) {
@@ -2995,6 +3293,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     )
                 }
                 appendLog("Image export cancelled by user.")
+                throw ce
             } catch (err: Throwable) {
                 _uiState.update {
                     it.copy(
@@ -3002,6 +3301,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                         exportStatusText = "Image export error: ${err.message}"
                     )
                 }
+                exportCoordinator.failTask("Image export failed: ${err.message}")
                 appendLog("Image export error: ${err.message}")
                 showToast("Image export failed: ${err.message}")
             } finally {
@@ -3047,14 +3347,23 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
         val pinsSnapshot = st.maskCorrectionPins
         val expectedTotalFrames = ceil(st.totalDurationSec * st.exportFps.coerceIn(10, 60)).toInt().coerceAtLeast(1)
-        exportJob = viewModelScope.launch {
+        val initialFrameTxt = "Frame 0 / $expectedTotalFrames"
+        val initialEtaTxt = "Calculating..."
+        exportJob = exportCoordinator.launchTask(
+            kind = BackgroundTaskKind.VIDEO_EXPORT,
+            title = "Exporting MP4 (${st.canvasWidth}x${st.canvasHeight})",
+            initialStatus = "Preparing hardware encoder...",
+            initialProgress = 0.02f,
+            initialFrameText = initialFrameTxt,
+            initialEtaText = initialEtaTxt
+        ) {
             _uiState.update {
                 it.copy(
                     isExporting = true,
                     exportProgress = 0.02f,
                     exportStatusText = "Preparing hardware encoder...",
-                    exportFrameText = "Frame 0 / $expectedTotalFrames",
-                    exportEtaText = "Calculating...",
+                    exportFrameText = initialFrameTxt,
+                    exportEtaText = initialEtaTxt,
                     exportedVideoFile = null,
                     exportedVideoUri = null
                 )
@@ -3078,14 +3387,22 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     },
                     onProgress = { prog, msg ->
                         _uiState.update { it.copy(exportProgress = prog, exportStatusText = msg) }
+                        exportCoordinator.reportProgress(progress = prog, statusText = msg)
                     },
                     onFrameProgress = { done, total, etaSec ->
+                        val frameTxt = "Frame $done / $total"
+                        val etaTxt = formatEtaText(etaSec)
                         _uiState.update {
                             it.copy(
-                                exportFrameText = "Frame $done / $total",
-                                exportEtaText = formatEtaText(etaSec)
+                                exportFrameText = frameTxt,
+                                exportEtaText = etaTxt
                             )
                         }
+                        exportCoordinator.reportProgress(
+                            progress = _uiState.value.exportProgress,
+                            frameText = frameTxt,
+                            etaText = etaTxt
+                        )
                     }
                 )
                 bakedPinIds = pinsSnapshot.map { it.id }
@@ -3104,6 +3421,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                         step3Done = true
                     )
                 }
+                exportCoordinator.completeTask("MP4 video exported!")
                 appendLog("Hardware MP4 export finished: ${"%.1f".format(res.durationSec)}s, ${"%.2f".format(res.sizeBytes / (1024.0 * 1024.0))} MB")
                 showToast("Video exported! Ready for smooth playback & instant download.")
             } catch (ce: CancellationException) {
@@ -3117,6 +3435,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     )
                 }
                 appendLog("Hardware MP4 export cancelled by user.")
+                throw ce
             } catch (err: Throwable) {
                 _uiState.update {
                     it.copy(
@@ -3126,6 +3445,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                         exportEtaText = ""
                     )
                 }
+                exportCoordinator.failTask("Export failed: ${err.message}")
                 appendLog("Export error: ${err.message}")
                 showToast("Export failed: ${err.message}")
             } finally {
@@ -3136,6 +3456,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun cancelExport() {
+        exportCoordinator.cancelKind(BackgroundTaskKind.VIDEO_EXPORT)
+        exportCoordinator.cancelKind(BackgroundTaskKind.IMAGE_EXPORT)
         exportJob?.cancel()
         exportJob = null
     }
@@ -3411,11 +3733,14 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         activeStageJob?.cancel()
         trackingJob?.cancel()
         seekJob?.cancel()
-        previewProxyJob?.cancel()
-        exportJob?.cancel()
-        stopPlayback()
-        previewProxyRenderer.clearProxyFiles()
-        services.release()
+        audioPlayer.stop()
+        playbackJob?.cancel()
+        if (!exportCoordinator.isTaskActive()) {
+            previewProxyJob?.cancel()
+            exportJob?.cancel()
+            previewProxyRenderer.clearProxyFiles()
+            services.release()
+        }
     }
 }
 
