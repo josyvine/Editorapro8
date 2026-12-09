@@ -101,6 +101,45 @@ class ImageExporter(private val context: Context) {
         }
     }
 
+    suspend fun saveBitmapToPicturesGallery(
+        bitmap: Bitmap,
+        format: ImageExportFormat,
+        displayName: String,
+        quality: Int = 100
+    ): Uri? = withContext(Dispatchers.IO) {
+        if (bitmap.isRecycled) return@withContext null
+
+        val resolver = context.contentResolver
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, displayName)
+            put(MediaStore.Images.Media.MIME_TYPE, format.mimeType)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/editoraPRO")
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+        }
+
+        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return@withContext null
+
+        try {
+            val safeQuality = if (format == ImageExportFormat.PNG) 100 else quality.coerceIn(50, 100)
+            resolver.openOutputStream(uri)?.use { outStream ->
+                bitmap.compress(format.compressFormat, safeQuality, outStream)
+                outStream.flush()
+            } ?: return@withContext null
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                values.clear()
+                values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+            }
+            uri
+        } catch (e: Exception) {
+            resolver.delete(uri, null, null)
+            null
+        }
+    }
+
     fun clearCachedImages() {
         runCatching {
             val dir = File(context.cacheDir, "images")
