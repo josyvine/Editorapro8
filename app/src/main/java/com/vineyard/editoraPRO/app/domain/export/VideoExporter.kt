@@ -39,6 +39,7 @@ data class ExportResult(
 /**
  * Deterministic frame-by-frame Hardware Video Encoder (H.264/AVC via GPU Surface input
  * with automatic YUV420Flexible Image/I420 fallback) and Hardware AAC Audio Encoder muxed via MediaMuxer.
+ * Hardened for immediate cooperative cancellation when stopped from notification controls.
  */
 class VideoExporter(private val context: Context) {
 
@@ -292,6 +293,7 @@ class VideoExporter(private val context: Context) {
                 var audioEos = false
                 var audioDrainSpin = 0
                 while (!audioEos && audioDrainSpin++ < 120) {
+                    coroutineContext.ensureActive()
                     audioEos = drainAudio(endOfStream = true)
                 }
             }
@@ -375,6 +377,7 @@ class VideoExporter(private val context: Context) {
             var videoEos = false
             var vSpin = 0
             while (!videoEos && vSpin++ < 500) {
+                coroutineContext.ensureActive()
                 videoEos = drainVideo(endOfStream = true)
             }
 
@@ -440,6 +443,15 @@ class VideoExporter(private val context: Context) {
             onProgress = { _, msg -> onStatus(msg) }
         )
         res.file
+    }
+
+    fun clearExportFiles() {
+        runCatching {
+            val dir = File(context.filesDir, "exports")
+            if (dir.exists()) {
+                dir.listFiles()?.forEach { if (it.isFile) it.delete() }
+            }
+        }
     }
 
     suspend fun saveToMoviesGallery(sourceFile: File, displayName: String): Uri? = withContext(Dispatchers.IO) {
