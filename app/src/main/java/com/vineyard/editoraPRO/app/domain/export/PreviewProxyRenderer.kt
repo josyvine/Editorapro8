@@ -3,7 +3,12 @@ package com.vineyard.editoraPRO.app.domain.export
 import android.content.Context
 import com.vineyard.editoraPRO.app.data.model.PcmAudioBuffer
 import com.vineyard.editoraPRO.app.domain.engine.QuickJsRunner
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.coroutines.coroutineContext
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -12,6 +17,7 @@ import kotlin.math.roundToInt
  * Builds a fast, hardware-encoded playable MP4 preview proxy in app cache so ExoVideoPreview
  * can play back heavy scripts (such as EdgeSAM + multi-pass GLSL) smoothly in real time
  * instead of stalling on live per-frame QuickJS execution.
+ * Hardened for immediate cooperative cancellation when stopped from notification controls.
  */
 class PreviewProxyRenderer(
     private val context: Context,
@@ -32,7 +38,7 @@ class PreviewProxyRenderer(
         restoreDecodeEdge: Int = 1080,
         onProgress: (progress: Float, statusText: String) -> Unit,
         onFrameProgress: ((frameIndex: Int, totalFrames: Int, etaSec: Long) -> Unit)? = null
-    ): File {
+    ): File = withContext(Dispatchers.Default) {
         val safeW = canvasWidth.coerceAtLeast(16)
         val safeH = canvasHeight.coerceAtLeast(16)
         val maxDim = max(safeW, safeH).coerceAtLeast(1)
@@ -45,7 +51,8 @@ class PreviewProxyRenderer(
         clearProxyFiles()
 
         quickJsRunner.setDecodeMaxEdge(maxProxyEdge.coerceIn(320, 1080))
-        return try {
+        try {
+            coroutineContext.ensureActive()
             val result = videoExporter.exportVideo(
                 width = proxyW,
                 height = proxyH,
@@ -63,6 +70,9 @@ class PreviewProxyRenderer(
                 onFrameProgress = onFrameProgress
             )
             result.file
+        } catch (ce: CancellationException) {
+            clearProxyFiles()
+            throw ce
         } finally {
             quickJsRunner.setDecodeMaxEdge(restoreDecodeEdge.coerceIn(320, 1920))
         }
