@@ -15,7 +15,8 @@ import kotlin.math.roundToInt
 /**
  * Exact 1:1 Stage 1 and Stage 2 prompt builders preserving every prompt contract,
  * 5-model selection rule, and RUNTIME_DOC_STRING from the specification.
- * Supports both Video Mode (MP4) and Image Mode (still image in original PNG/JPEG format).
+ * Supports both Video Mode (MP4) and Image Mode (still image in original PNG/JPEG format)
+ * with optional QR user instruction bundle generation for script sharing.
  */
 object StagePromptFactory {
 
@@ -53,7 +54,7 @@ object StagePromptFactory {
             "   - Exact normalized panel rectangles `[x, y, w, h]` (`0..1`) for any split/collage screens (e.g. 3-panel asymmetric split, stacked 4-panel split, 50/50 vertical split), AND explicitly record whether seams are BORDERLESS (`borderWidth: 0`) or bordered.",
             "   - Exact intro/outro transitions & blur direction (`vertical` motion smear vs `horizontal` vs `radial/zoom` vs slit/curtain wipe, black bar behavior, aspect framing).",
             "   - Exact overlay mechanics: light-trail strand count (e.g. 6-10 flowing curves vs single streak), stroke taper, and blend mode (`lighter`/additive glow), corner sparkles/flares, flashes, beat zoom easing curves, and color grading.",
-            "   - Layer stack & cutouts: ONLY report `subjectCutout` if a real foreground cutout overlay ACTUALLY appears in the video (do NOT guess cutouts or 3x3 grids when none exist!). Record `" + "maskEngine" + ": \"mediapipe\" | \"edgesam\"`.",
+            "   - Layer stack & cutouts: ONLY report `subjectCutout` if a real foreground cutout overlay ACTUALLY appears in the video (do NOT guess cutouts or 3x3 grids when none exist!). Record `maskEngine: \"mediapipe\" | \"edgesam\"`.",
             "2. Only report grid/split dimensions that ACTUALLY appear in the Reference Video itself (never count the 5x5 or 4-col helper sheets!).",
             "3. Ensure `timelineBlueprint` lists EVERY individual segment/cut chronologically from 0.00s to durationSec with exact `panelRectsNormalized`, `borderless`, `maskOrCutout`, `maskEngine`, and `effectsAndTransitions` details.",
             "",
@@ -108,7 +109,8 @@ object StagePromptFactory {
         refTracking: ClipTrackingReport? = null,
         userClipTracking: List<ClipTrackingReport> = emptyList(),
         outputMode: OutputMode = OutputMode.VIDEO,
-        imageFormat: ImageExportFormat = ImageExportFormat.PNG
+        imageFormat: ImageExportFormat = ImageExportFormat.PNG,
+        includeQrInstructions: Boolean = false
     ): String {
         val meta = refAnalysis.meta
         val firstAsset = clips.firstOrNull()
@@ -135,6 +137,48 @@ object StagePromptFactory {
             emptyList()
         }
 
+        val qrDirectiveLines = if (includeQrInstructions) {
+            listOf("", GeminiPrompts.QR_INSTRUCTION_PROMPT_DIRECTIVE)
+        } else {
+            emptyList()
+        }
+
+        val outputFormatSection = if (includeQrInstructions) {
+            listOf(
+                "OUTPUT FORMAT (FOLLOW THIS EXACT 4-SECTION ORDER):",
+                "Section 1: Stream live '[LOG] ' lines explaining chosen aspectWidth/aspectHeight & duration, any Stage 1 errors overridden, which clipIndex maps to each segment, maskEngine selection, shader/light-wisp strategy, beat snap timing, and audio selection.",
+                "Section 2: On a new line output exact marker: ===INSTRUCTION_RESULT===",
+                "Then output a concise 3-5 line setup guide for User 2 (e.g. whether reference video is needed in Step 1, recommended clip count & types in Step 2A, audio requirement, and 1-sentence effect summary).",
+                "Section 3: On a new line output exact marker: ===JSON_RESULT===",
+                "Then output ONLY valid JSON (NO code inside this JSON):",
+                "{",
+                "  \"aspectWidth\": number,",
+                "  \"aspectHeight\": number,",
+                "  \"totalDurationSec\": number,",
+                "  \"editPlan\": [ { \"segmentIndex\": number, \"clipIndex\": number, \"inSec\": number, \"outSec\": number, \"role\": \"string\" } ]",
+                "}",
+                "",
+                "Section 4: On a new line output exact marker: ===CODE_RESULT===",
+                "Then output ONLY raw executable JavaScript defining `async function init(clips)` and `async function renderFrame(ctx, width, height, t, duration, clips)`."
+            )
+        } else {
+            listOf(
+                "OUTPUT FORMAT (FOLLOW THIS EXACT 3-SECTION ORDER):",
+                "Section 1: Stream live '[LOG] ' lines explaining chosen aspectWidth/aspectHeight & duration, any Stage 1 errors overridden, which clipIndex maps to each segment, maskEngine selection, shader/light-wisp strategy, beat snap timing, and audio selection.",
+                "Section 2: On a new line output exact marker: ===JSON_RESULT===",
+                "Then output ONLY valid JSON (NO code inside this JSON):",
+                "{",
+                "  \"aspectWidth\": number,",
+                "  \"aspectHeight\": number,",
+                "  \"totalDurationSec\": number,",
+                "  \"editPlan\": [ { \"segmentIndex\": number, \"clipIndex\": number, \"inSec\": number, \"outSec\": number, \"role\": \"string\" } ]",
+                "}",
+                "",
+                "Section 3: On a new line output exact marker: ===CODE_RESULT===",
+                "Then output ONLY raw executable JavaScript defining `async function init(clips)` and `async function renderFrame(ctx, width, height, t, duration, clips)`."
+            )
+        }
+
         return (listOfNotNull(
             "You are an expert AI Video Editor, WebGL2/OpenGL ES 3.0 Shader Engineer & Real-Time Canvas2D Director.",
             "Generate complete, high-craft JavaScript rendering code combining the Reference Video's exact 1:1 editing mechanics WITH 100% of the User's Prompt instructions and Uploaded Media Assets.",
@@ -157,7 +201,8 @@ object StagePromptFactory {
             "",
             GeminiPrompts.RUNTIME_DOC_STRING,
             "",
-            GeminiPrompts.ENGINE_SELECTION_RULES,
+            GeminiPrompts.ENGINE_SELECTION_RULES
+        ) + qrDirectiveLines + listOf(
             "",
             "CRITICAL VISUAL & 1:1 CRAFT RULES:",
             "1. PROMPT & REAL-VIDEO OVERRIDE RULE: Verify the attached Reference Video directly and follow its real cuts/effects 1:1, EXCEPT anywhere the User Prompt adds, modifies, or overrides visuals (e.g. 'keep his premises as original', 'original aspect ratio', 'no 3x3 grid', 'no white borders', 'add an animated piano', 'resize photos to fit tile grid'). You MUST draw/animate ALL user-requested visual elements on the canvas in `renderFrame()` — NEVER omit them and NEVER replace a visual request with audio-only SFX!",
@@ -178,21 +223,8 @@ object StagePromptFactory {
             "12. Do NOT declare `const tools = ...` in your code (Stage 1 `tools` is already in scope). Declare variables cleanly inside each `if/else` branch.",
             "13. TEXT SIZING & SAFETY: Use proportional font size (`Math.round(width * 0.068)`) and pass `width * 0.88` as `maxWidth` in `ctx.fillText(text, x, y, width * 0.88)`.",
             "14. RESOLUTION-INDEPENDENT SCALING & TIMING: NEVER hardcode fixed pixel coordinates — compute EVERY position, dimension, lineWidth, radius, and fontSize proportionally from `(width, height)`. Name the 4th parameter `t` (in seconds from `0` to `duration`), never multiply `t * duration`, and draw directly onto `ctx`.",
-            "",
-            "OUTPUT FORMAT (FOLLOW THIS EXACT 3-SECTION ORDER):",
-            "Section 1: Stream live '[LOG] ' lines explaining chosen aspectWidth/aspectHeight & duration, any Stage 1 errors overridden, which clipIndex maps to each segment, `maskEngine` selection, shader/light-wisp strategy, beat snap timing, and audio selection.",
-            "Section 2: On a new line output exact marker: ===JSON_RESULT===",
-            "Then output ONLY valid JSON (NO code inside this JSON):",
-            "{",
-            "  \"aspectWidth\": number,",
-            "  \"aspectHeight\": number,",
-            "  \"totalDurationSec\": number,",
-            "  \"editPlan\": [ { \"segmentIndex\": number, \"clipIndex\": number, \"inSec\": number, \"outSec\": number, \"role\": \"string\" } ]",
-            "}",
-            "",
-            "Section 3: On a new line output exact marker: ===CODE_RESULT===",
-            "Then output ONLY raw executable JavaScript defining `async function init(clips)` and `async function renderFrame(ctx, width, height, t, duration, clips)`."
-        )).joinToString("\n")
+            ""
+        ) + outputFormatSection).joinToString("\n")
     }
 
     fun buildStage2NoRefPrompt(
@@ -203,7 +235,8 @@ object StagePromptFactory {
         customAudioBeats: List<Double>,
         userClipTracking: List<ClipTrackingReport> = emptyList(),
         outputMode: OutputMode = OutputMode.VIDEO,
-        imageFormat: ImageExportFormat = ImageExportFormat.PNG
+        imageFormat: ImageExportFormat = ImageExportFormat.PNG,
+        includeQrInstructions: Boolean = false
     ): String {
         val defaultDur = when {
             outputMode == OutputMode.IMAGE -> 1
@@ -229,6 +262,50 @@ object StagePromptFactory {
             )
         } else {
             emptyList()
+        }
+
+        val qrDirectiveLines = if (includeQrInstructions) {
+            listOf("", GeminiPrompts.QR_INSTRUCTION_PROMPT_DIRECTIVE)
+        } else {
+            emptyList()
+        }
+
+        val outputFormatSection = if (includeQrInstructions) {
+            listOf(
+                "OUTPUT FORMAT (FOLLOW THIS EXACT 4-SECTION ORDER):",
+                "Section 1: Stream live '[LOG] ' lines describing your visual plan, asset roles, maskEngine selection, audio source, scene layers, and timing.",
+                "Section 2: On a new line output exact marker: ===INSTRUCTION_RESULT===",
+                "Then output a concise 3-5 line setup guide for User 2 (e.g. whether reference video is needed in Step 1, recommended clip count & types in Step 2A, audio requirement, and 1-sentence effect summary).",
+                "Section 3: On a new line output exact marker: ===JSON_RESULT===",
+                "Then output ONLY valid JSON (NO code inside this JSON):",
+                "{",
+                "  \"summary\": \"concise description of generated video\",",
+                "  \"aspectWidth\": number,",
+                "  \"aspectHeight\": number,",
+                "  \"totalDurationSec\": number,",
+                "  \"editPlan\": [ { \"segmentIndex\": number, \"clipIndex\": number, \"inSec\": number, \"outSec\": number, \"role\": \"string\" } ]",
+                "}",
+                "",
+                "Section 4: On a new line output exact marker: ===CODE_RESULT===",
+                "Then output ONLY raw executable JavaScript defining `async function init(clips)` and `async function renderFrame(ctx, width, height, t, duration, clips)`."
+            )
+        } else {
+            listOf(
+                "OUTPUT FORMAT (FOLLOW THIS EXACT 3-SECTION ORDER):",
+                "Section 1: Stream live '[LOG] ' lines describing your visual plan, asset roles, maskEngine selection, audio source, scene layers, and timing.",
+                "Section 2: On a new line output exact marker: ===JSON_RESULT===",
+                "Then output ONLY valid JSON (NO code inside this JSON):",
+                "{",
+                "  \"summary\": \"concise description of generated video\",",
+                "  \"aspectWidth\": number,",
+                "  \"aspectHeight\": number,",
+                "  \"totalDurationSec\": number,",
+                "  \"editPlan\": [ { \"segmentIndex\": number, \"clipIndex\": number, \"inSec\": number, \"outSec\": number, \"role\": \"string\" } ]",
+                "}",
+                "",
+                "Section 3: On a new line output exact marker: ===CODE_RESULT===",
+                "Then output ONLY raw executable JavaScript defining `async function init(clips)` and `async function renderFrame(ctx, width, height, t, duration, clips)`."
+            )
         }
 
         return (listOfNotNull(
@@ -257,7 +334,8 @@ object StagePromptFactory {
             "",
             GeminiPrompts.RUNTIME_DOC_STRING,
             "",
-            GeminiPrompts.ENGINE_SELECTION_RULES,
+            GeminiPrompts.ENGINE_SELECTION_RULES
+        ) + qrDirectiveLines + listOf(
             "",
             "CAPABILITIES & QUALITY RULES (NOTHING HARDCODED — BUILD EVERYTHING DYNAMICALLY):",
             "1. ASPECT RATIO & DURATION: Choose `aspectWidth`, `aspectHeight`, and `totalDurationSec` in JSON based on the user's prompt & assets (e.g., if user uploaded a clip like ${firstAsset?.let { "${it.width}x${it.height}" } ?: "9:16"}, match its aspect ratio; if user asks for a cinematic anime landscape scene, use 16:9; for reels/shorts use 9:16; suggested duration ~${defaultDur}s unless prompt specifies otherwise).${if (outputMode == OutputMode.IMAGE) " In Still Image Mode, set totalDurationSec: 1.0." else ""}",
@@ -274,22 +352,8 @@ object StagePromptFactory {
             "8. Always keep code deterministic for time `t` (never rely on `Date.now()` or unseeded `Math.random()` inside `renderFrame`).",
             "9. TEXT SAFETY: Scale font sizes proportionally (`Math.round(width * 0.06)`) and pass `maxWidth` to `ctx.fillText`.",
             "10. RESOLUTION-INDEPENDENT SCALING & TIMING: NEVER hardcode fixed pixel coordinates — compute EVERY position, dimension, lineWidth, radius, and fontSize proportionally from `(width, height)`. Name the 4th parameter `t` (in seconds from 0 to `duration`) and never multiply `t * duration`.",
-            "",
-            "OUTPUT FORMAT (FOLLOW THIS EXACT 3-SECTION ORDER):",
-            "Section 1: Stream live '[LOG] ' lines describing your visual plan, asset roles, `maskEngine` selection, audio source, scene layers, and timing.",
-            "Section 2: On a new line output exact marker: ===JSON_RESULT===",
-            "Then output ONLY valid JSON (NO code inside this JSON):",
-            "{",
-            "  \"summary\": \"concise description of generated video\",",
-            "  \"aspectWidth\": number,",
-            "  \"aspectHeight\": number,",
-            "  \"totalDurationSec\": number,",
-            "  \"editPlan\": [ { \"segmentIndex\": number, \"clipIndex\": number, \"inSec\": number, \"outSec\": number, \"role\": \"string\" } ]",
-            "}",
-            "",
-            "Section 3: On a new line output exact marker: ===CODE_RESULT===",
-            "Then output ONLY raw executable JavaScript defining `async function init(clips)` and `async function renderFrame(ctx, width, height, t, duration, clips)`."
-        )).joinToString("\n")
+            ""
+        ) + outputFormatSection).joinToString("\n")
     }
 
     private fun buildTrackingPromptSection(
