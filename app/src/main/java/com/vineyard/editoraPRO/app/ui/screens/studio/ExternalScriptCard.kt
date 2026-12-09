@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,18 +19,25 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.UploadFile
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -78,6 +86,7 @@ fun ExternalScriptCard(
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
+    var qrDropdownExpanded by remember { mutableStateOf(false) }
 
     val pickScriptLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -182,16 +191,16 @@ fun ExternalScriptCard(
             }
         }
 
-        // ---- TOP ROW: 3 Compact Icon Actions (Copy Prompt | QR Gallery Hub & Toggle | Upload File) ----
+        // ---- TOP ROW: 3 Unclipped Icon Actions (Copy | QR Hub ON/OFF | Upload) ----
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // 1. Copy Prompt Pack Icon Button
+            // 1. Copy Prompt Pack Button
             Surface(
                 modifier = Modifier
-                    .weight(1f)
+                    .weight(0.95f)
                     .height(40.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .testTag("copy_external_prompt_button"),
@@ -217,7 +226,7 @@ fun ExternalScriptCard(
                                 }
                             }
                         )
-                        .padding(horizontal = 10.dp),
+                        .padding(horizontal = 6.dp),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -225,23 +234,23 @@ fun ExternalScriptCard(
                         imageVector = Icons.Outlined.ContentCopy,
                         contentDescription = "Copy Prompt Pack",
                         tint = EditoraAccentCyan,
-                        modifier = Modifier.size(17.dp)
+                        modifier = Modifier.size(16.dp)
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = "Copy Prompt",
+                        text = "Copy",
                         color = EditoraTextPrimary,
-                        fontSize = 12.sp,
+                        fontSize = 11.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1
                     )
                 }
             }
 
-            // 2. Middle QR Gallery Hub & Long-Press Toggle Button
+            // 2. Middle QR Gallery Hub + Long-Press ON/OFF Toggle
             Surface(
                 modifier = Modifier
-                    .weight(1.1f)
+                    .weight(1.20f)
                     .height(40.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .testTag("qr_gallery_hub_button"),
@@ -259,7 +268,7 @@ fun ExternalScriptCard(
                             onClick = onOpenQrGallery,
                             onLongClick = onToggleQrGenerationEnabled
                         )
-                        .padding(horizontal = 8.dp),
+                        .padding(horizontal = 6.dp),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -267,14 +276,14 @@ fun ExternalScriptCard(
                         imageVector = Icons.Outlined.QrCode2,
                         contentDescription = "QR Code Gallery (Hold to toggle)",
                         tint = if (isQrGenerationEnabled) EditoraAccentCyan else EditoraTextMuted,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(16.dp)
                     )
-                    Spacer(modifier = Modifier.width(5.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = if (isQrGenerationEnabled) "QR Hub (ON)" else "QR Hub (OFF)",
+                        text = if (isQrGenerationEnabled) "QR: ON" else "QR: OFF",
                         color = if (isQrGenerationEnabled) EditoraAccentCyan else EditoraTextMuted,
                         fontSize = 11.5.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Bold,
                         maxLines = 1
                     )
                 }
@@ -283,7 +292,7 @@ fun ExternalScriptCard(
             // 3. Upload .txt / .js Script Button
             Surface(
                 modifier = Modifier
-                    .weight(1f)
+                    .weight(0.95f)
                     .height(40.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .testTag("upload_external_script_button"),
@@ -299,7 +308,7 @@ fun ExternalScriptCard(
                                 pickScriptLauncher.launch(arrayOf("text/*", "application/javascript", "*/*"))
                             }
                         )
-                        .padding(horizontal = 10.dp),
+                        .padding(horizontal = 6.dp),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -307,13 +316,13 @@ fun ExternalScriptCard(
                         imageVector = Icons.Outlined.UploadFile,
                         contentDescription = "Upload Script File",
                         tint = EditoraAccentCyan,
-                        modifier = Modifier.size(17.dp)
+                        modifier = Modifier.size(16.dp)
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = "Upload .js",
+                        text = "Upload",
                         color = EditoraTextPrimary,
-                        fontSize = 12.sp,
+                        fontSize = 11.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1
                     )
@@ -331,18 +340,19 @@ fun ExternalScriptCard(
             testTag = "external_script_input"
         )
 
-        // ---- BOTTOM ROW: 3 Compact Actions (Run Offline | Scan QR | Upload QR Image) + Clear ----
+        // ---- BOTTOM ROW: Run Offline | QR Dropdown (Scan / Image) | Permanent Clear ----
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             val canRun = !isBusy && scriptText.isNotBlank()
+            val canClear = scriptText.isNotBlank()
 
             // 1. Run Script Offline (Compact Action)
             Surface(
                 modifier = Modifier
-                    .weight(1.3f)
+                    .weight(1.25f)
                     .height(42.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .testTag("run_external_script_button"),
@@ -360,7 +370,7 @@ fun ExternalScriptCard(
                             enabled = canRun,
                             onClick = onRunOffline
                         )
-                        .padding(horizontal = 8.dp),
+                        .padding(horizontal = 6.dp),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -368,117 +378,158 @@ fun ExternalScriptCard(
                         imageVector = Icons.Outlined.PlayArrow,
                         contentDescription = "Run Script Offline",
                         tint = if (canRun) EditoraAccentCyan else EditoraTextMuted.copy(alpha = 0.5f),
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(17.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = "Run Offline",
                         color = if (canRun) EditoraTextPrimary else EditoraTextMuted.copy(alpha = 0.5f),
-                        fontSize = 12.sp,
+                        fontSize = 11.5.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1
                     )
                 }
             }
 
-            // 2. Scan QR Code Icon Action
-            Surface(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(42.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .testTag("scan_qr_button"),
-                shape = RoundedCornerShape(10.dp),
-                color = EditoraSurface,
-                border = BorderStroke(1.dp, EditoraBorder)
-            ) {
-                Row(
+            // 2. Unified QR Import Dropdown (Tap = Scan / Upload Image; Long-Press = Toggle QR ON/OFF)
+            Box(modifier = Modifier.weight(0.95f)) {
+                Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .combinedClickable(onClick = onOpenQrScanner)
-                        .padding(horizontal = 6.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
+                        .height(42.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .testTag("qr_import_dropdown_button"),
+                    shape = RoundedCornerShape(10.dp),
+                    color = EditoraSurface,
+                    border = BorderStroke(1.dp, EditoraBorder)
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.QrCodeScanner,
-                        contentDescription = "Scan QR Code",
-                        tint = EditoraAccentCyan,
-                        modifier = Modifier.size(17.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .combinedClickable(
+                                onClick = { qrDropdownExpanded = true },
+                                onLongClick = onToggleQrGenerationEnabled
+                            )
+                            .padding(horizontal = 6.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.QrCodeScanner,
+                            contentDescription = "Import QR Code",
+                            tint = EditoraAccentCyan,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "QR",
+                            color = EditoraTextPrimary,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                        Icon(
+                            imageVector = Icons.Filled.ArrowDropDown,
+                            contentDescription = "Choose Scan or Image",
+                            tint = EditoraTextMuted,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+                }
+
+                DropdownMenu(
+                    expanded = qrDropdownExpanded,
+                    onDismissRequest = { qrDropdownExpanded = false },
+                    modifier = Modifier.background(EditoraSurface)
+                ) {
+                    DropdownMenuItem(
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Outlined.QrCodeScanner,
+                                contentDescription = null,
+                                tint = EditoraAccentCyan,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        text = {
+                            Text(
+                                text = "Scan QR (Camera)",
+                                color = EditoraTextPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        },
+                        onClick = {
+                            qrDropdownExpanded = false
+                            onOpenQrScanner()
+                        },
+                        modifier = Modifier.testTag("scan_qr_button")
                     )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = "Scan",
-                        color = EditoraTextPrimary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1
+                    DropdownMenuItem(
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Outlined.AddPhotoAlternate,
+                                contentDescription = null,
+                                tint = EditoraAccentCyan,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        text = {
+                            Text(
+                                text = "Upload QR Image",
+                                color = EditoraTextPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        },
+                        onClick = {
+                            qrDropdownExpanded = false
+                            pickQrImageLauncher.launch("image/*")
+                        },
+                        modifier = Modifier.testTag("upload_qr_image_button")
                     )
                 }
             }
 
-            // 3. Upload QR Code Image Action
+            // 3. Dedicated Permanent Clear Button
             Surface(
                 modifier = Modifier
-                    .weight(1f)
+                    .weight(0.85f)
                     .height(42.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .testTag("upload_qr_image_button"),
+                    .testTag("clear_external_script_button"),
                 shape = RoundedCornerShape(10.dp),
-                color = EditoraSurface,
-                border = BorderStroke(1.dp, EditoraBorder)
+                color = EditoraSurface2,
+                border = BorderStroke(
+                    1.dp,
+                    if (canClear) EditoraBorder else EditoraBorder.copy(alpha = 0.45f)
+                )
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .combinedClickable(
-                            onClick = { pickQrImageLauncher.launch("image/*") }
+                            enabled = canClear,
+                            onClick = { onScriptChanged("") }
                         )
                         .padding(horizontal = 6.dp),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.AddPhotoAlternate,
-                        contentDescription = "Import QR Image from Gallery",
-                        tint = EditoraAccentCyan,
-                        modifier = Modifier.size(17.dp)
+                        imageVector = Icons.Outlined.DeleteSweep,
+                        contentDescription = "Clear Script",
+                        tint = if (canClear) EditoraTextPrimary else EditoraTextMuted.copy(alpha = 0.45f),
+                        modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = "Image",
-                        color = EditoraTextPrimary,
-                        fontSize = 12.sp,
+                        text = "Clear",
+                        color = if (canClear) EditoraTextPrimary else EditoraTextMuted.copy(alpha = 0.45f),
+                        fontSize = 11.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1
                     )
-                }
-            }
-
-            // 4. Clear Button (Only visible when scriptText is not blank)
-            if (scriptText.isNotBlank()) {
-                Surface(
-                    modifier = Modifier
-                        .height(42.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .testTag("clear_external_script_button"),
-                    shape = RoundedCornerShape(10.dp),
-                    color = EditoraSurface2,
-                    border = BorderStroke(1.dp, EditoraBorder)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .combinedClickable(onClick = { onScriptChanged("") })
-                            .padding(horizontal = 10.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Close,
-                            contentDescription = "Clear Script",
-                            tint = EditoraTextMuted,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
                 }
             }
         }
