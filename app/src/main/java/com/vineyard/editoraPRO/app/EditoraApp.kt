@@ -1,14 +1,19 @@
 package com.vineyard.editoraPRO.app
 
 import android.app.Application
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.os.Build
 import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.decode.VideoFrameDecoder
 import com.vineyard.editoraPRO.app.data.local.CrashReportManager
 import com.vineyard.editoraPRO.app.data.local.PreferencesManager
+import com.vineyard.editoraPRO.app.data.local.QrScriptRepository
 import com.vineyard.editoraPRO.app.data.remote.GeminiClient
 import com.vineyard.editoraPRO.app.domain.engine.GlShaderRunner
 import com.vineyard.editoraPRO.app.domain.engine.QuickJsRunner
+import com.vineyard.editoraPRO.app.domain.export.ExportExecutionCoordinator
 import com.vineyard.editoraPRO.app.domain.export.ImageExporter
 import com.vineyard.editoraPRO.app.domain.export.VideoExporter
 import com.vineyard.editoraPRO.app.domain.qa.VisualQaManager
@@ -34,11 +39,35 @@ class EditoraApp : Application(), ImageLoaderFactory {
         GeminiClient()
     }
 
+    val exportCoordinator: ExportExecutionCoordinator by lazy {
+        ExportExecutionCoordinator(this)
+    }
+
+    val qrScriptRepository: QrScriptRepository by lazy {
+        QrScriptRepository(this)
+    }
+
     override fun onCreate() {
         super.onCreate()
         crashReportManager.install()
+        createExportNotificationChannel()
         // Evaluate integrity check cleanly at startup
         isSecurityTampered
+    }
+
+    private fun createExportNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                EXPORT_NOTIFICATION_CHANNEL_ID,
+                "Export & Render Tasks",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Shows live progress for video export, image export, and smooth preview proxy generation"
+                setShowBadge(false)
+            }
+            val manager = getSystemService(NotificationManager::class.java)
+            manager?.createNotificationChannel(channel)
+        }
     }
 
     override fun newImageLoader(): ImageLoader {
@@ -48,7 +77,11 @@ class EditoraApp : Application(), ImageLoaderFactory {
             }
             .crossfade(true)
             .build()
-        }
+    }
+
+    companion object {
+        const val EXPORT_NOTIFICATION_CHANNEL_ID = "editorapro_export_channel"
+    }
 }
 
 class StudioServiceContainer(
