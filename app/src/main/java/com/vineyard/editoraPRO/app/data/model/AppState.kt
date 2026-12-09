@@ -34,6 +34,12 @@ data class ProcessMonitorState(
     val showSwitchModelButton: Boolean = false
 )
 
+data class QrInstructionInfo(
+    val title: String = "",
+    val instruction: String = "",
+    val sourceLabel: String = ""
+)
+
 data class AppState(
     val activeTab: MainTab = MainTab.STUDIO,
     val wizardStep: Int = 1,
@@ -96,6 +102,14 @@ data class AppState(
     val extraNotes: String = "",
     val externalScriptInput: String = "",
     val stage2Monitor: ProcessMonitorState = ProcessMonitorState(),
+
+    // QR Script & Instruction Sharing
+    val isQrGenerationEnabled: Boolean = true,
+    val savedQrEntries: List<SavedQrScriptEntry> = emptyList(),
+    val isQrGalleryOpen: Boolean = false,
+    val selectedQrEntry: SavedQrScriptEntry? = null,
+    val isQrScannerOpen: Boolean = false,
+    val pendingQrInstruction: QrInstructionInfo? = null,
 
     // Zero-Click Object & Motion Tracking (Step 1 Ref & Step 2 Clips)
     val refTrackingReport: ClipTrackingReport? = null,
@@ -165,6 +179,7 @@ data class AppState(
 
     // Help Screen
     val isHelpGuideOpen: Boolean = false,
+    val isDownloadModelsOpen: Boolean = false,
 
     // Contact Us
     val isSendingContact: Boolean = false,
