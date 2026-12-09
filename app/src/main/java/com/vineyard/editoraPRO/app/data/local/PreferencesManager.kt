@@ -79,6 +79,15 @@ class PreferencesManager(context: Context) {
         prefs.edit().putBoolean(KEY_API_KEYS_EXPANDED, expanded).apply()
     }
 
+    // ---- QR Script & Instruction Sharing Preference ----
+
+    fun isQrGenerationEnabled(): Boolean =
+        prefs.getBoolean(KEY_QR_GENERATION_ENABLED, true)
+
+    fun setQrGenerationEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_QR_GENERATION_ENABLED, enabled).apply()
+    }
+
     // ---- Custom Vision Models (Dual On-Demand Slots) ----
 
     fun getCustomModelPath(type: CustomVisionModelType): String =
@@ -237,6 +246,7 @@ class PreferencesManager(context: Context) {
         private const val KEY_EXPORT_FPS = "avd_export_fps_v1"
         private const val KEY_MAX_CANVAS_EDGE = "avd_max_canvas_edge_v1"
         private const val KEY_API_KEYS_EXPANDED = "avd_api_keys_expanded_v1"
+        private const val KEY_QR_GENERATION_ENABLED = "avd_qr_generation_enabled_v1"
         private const val KEY_CUSTOM_PRICING = "avd_custom_pricing_v1"
         private const val KEY_ESTIMATE_FREE_TIER_COST = "avd_estimate_free_tier_cost_v1"
         private const val KEY_LIFETIME_TOKENS = "avd_lifetime_tokens_v1"
