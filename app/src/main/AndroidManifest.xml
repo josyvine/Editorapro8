@@ -10,11 +10,20 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.CAMERA" />
 
+    <!-- Safe legacy storage for Android 8/9 only; ignored on Android 10+ (Play Store compliant) -->
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28" />
+
     <uses-feature
         android:glEsVersion="0x00030000"
         android:required="true" />
     <uses-feature
         android:name="android.hardware.camera"
+        android:required="false" />
+    <!-- Prevents Play Store from excluding tablets/Chromebooks without autofocus hardware -->
+    <uses-feature
+        android:name="android.hardware.camera.autofocus"
         android:required="false" />
 
     <application
