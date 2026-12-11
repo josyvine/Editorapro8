@@ -17,9 +17,17 @@
 -repackageclasses 'o'
 -allowaccessmodification
 
-# Hide original source file names and local variable / parameter names from decompilers
+# Hide original source file names; keep line numbers for Play Console crash mapping
 -renamesourcefileattribute 'SourceFile'
--keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod,LineNumberTable
+
+# ==========================================
+# Android System Entry Points (Protect from R8 Renaming)
+# ==========================================
+-keep class com.vineyard.editoraPRO.app.EditoraApp { *; }
+-keep class com.vineyard.editoraPRO.app.MainActivity { *; }
+-keep class com.vineyard.editoraPRO.app.domain.export.ExportForegroundService { *; }
+-keep class androidx.core.content.FileProvider { *; }
 
 # ==========================================
 # ML Runtimes & QuickJS Keep Rules
@@ -81,8 +89,6 @@
 
 -dontwarn okhttp3.**
 -dontwarn okio.**
--keepattributes Signature,InnerClasses,EnclosingMethod
--keepattributes RuntimeVisibleAnnotations,RuntimeVisibleParameterAnnotations
 -keepclassmembers,allowobfuscation class * {
     @kotlinx.serialization.Serializable <fields>;
 }
